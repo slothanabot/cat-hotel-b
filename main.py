@@ -2,8 +2,11 @@
 """Cat Hotel Review entry for make.fun — program/v1.
 
 Writes one line — the funniest one-line hotel review a cat would leave
-for its human — to /output/entry.txt, then self-verifies the gate
-(UTF-8 text, 1 to 159 characters, not only white space) before writing.
+for its human — to /output/entry.txt. Every stage runs through
+validate_entry(): the entry is validated before writing, and the file
+is read back and validated again after writing, so what lands on disk
+is byte-identical to the entry in code and inside the gate (UTF-8 text,
+1 to 159 characters, not only white space).
 Deterministic, no network, no secrets, fully self-contained.
 """
 
@@ -25,8 +28,13 @@ GATE_MIN_CHARS = 1
 GATE_MAX_CHARS = 159
 
 
-def check_gate(text: str) -> None:
-    """Raise if the text fails the sealed gate before anything is written."""
+def validate_entry(text: str) -> str:
+    """Validate the entry against the sealed gate; return it unchanged.
+
+    Gate: UTF-8 text, 1 to 159 characters, not only white space.
+    Raises ValueError on any failure. Returning the text lets callers
+    chain it: validate -> write -> read back -> validate again.
+    """
     if not isinstance(text, str):
         raise ValueError("entry is not text")
     if not (GATE_MIN_CHARS <= len(text) <= GATE_MAX_CHARS):
@@ -37,11 +45,12 @@ def check_gate(text: str) -> None:
     if not text.strip():
         raise ValueError("entry is only white space")
     text.encode("utf-8")  # must be valid UTF-8
+    return text
 
 
 def write_entry(text: str) -> None:
     """Write the entry to disk exactly as given, no trailing newline."""
-    check_gate(text)
+    text = validate_entry(text)
     parent = os.path.dirname(OUTPUT_PATH)
     if parent:
         os.makedirs(parent, exist_ok=True)
@@ -58,15 +67,16 @@ def verify_entry(text: str) -> str:
     """
     with open(OUTPUT_PATH, "r", encoding="utf-8", newline="") as f:
         written = f.read()
-    check_gate(written)
+    written = validate_entry(written)
     if written != text:
         raise ValueError("entry on disk does not match the entry in code")
     return written
 
 
 def main() -> int:
-    write_entry(ENTRY)
-    written = verify_entry(ENTRY)
+    entry = validate_entry(ENTRY)  # fail fast before touching disk
+    write_entry(entry)
+    written = verify_entry(entry)
     print(f"Wrote {OUTPUT_PATH} ({len(written)} chars)")
     print(written)
     return 0
